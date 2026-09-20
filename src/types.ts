@@ -11,6 +11,12 @@ export type MinimalQueue = {
   addBulk(
     jobs: { name: string; data: unknown; opts?: unknown }[],
   ): Promise<unknown>;
+  /**
+   * Optional: a real BullMQ queue has it. When present, closing an
+   * instrumented queue also removes it from the outbox registry, so a drain
+   * never replays into a queue that is gone.
+   */
+  close?(): Promise<void>;
 };
 
 /** A job that could not reach Redis, as handed to your store. */

@@ -139,6 +139,23 @@ outbox.registerQueue(new Queue('emails', { connection }));
 Entries for unregistered queues are reported `skipped` and left alone, so
 several services can share one table and each drains what it owns.
 
+## The registry follows live queues
+
+`wrapQueue` and `queueClass` register a queue when it is created and remove it
+when it is `close()`d. `flush()` replays only into registered queues; entries
+for anything else are reported `skipped` and left pending.
+
+This matters for code that builds queues **by name, on demand** — per tenant,
+per team, per test. Without the removal, every construction would leave a dead
+entry behind and a later drain would replay into a closed connection, failing
+each cycle and burning attempts on entries another process may own. If such
+queues must never be replayed at all (a dialer's work list, anything rebuilt
+from scratch), exclude them with `shouldCapture` **and** filter them out in
+your store's `loadPending` — the queue may still be registered in this process.
+
+`outbox.unregisterQueue(name)` does the same for queues added with
+`registerQueue`.
+
 ## Configuration
 
 | Option | Default | Notes |
