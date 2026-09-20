@@ -225,6 +225,11 @@ The job is already in Redis at that point, so it counts as requeued and the
 store error surfaces through `onSaveFailed`. Treating it as a failed replay
 would re-enqueue the job and eventually expire one that had succeeded.
 
+**Closing a queue removes it from the registry.** A drain never replays into
+a queue that is gone; its entries go back to `skipped`, left for whichever
+process owns them. Queues you registered by hand can be removed with
+`outbox.unregisterQueue(name)`.
+
 **Replay is at-least-once.** If the store write succeeds and the process dies
 before the error propagates, you may get the job twice. Idempotent handlers,
 or a `jobId`.

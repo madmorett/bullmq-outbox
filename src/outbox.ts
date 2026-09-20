@@ -156,6 +156,16 @@ export class Outbox {
           };
         }
 
+        if (property === 'close' && typeof target.close === 'function') {
+          return async function close() {
+            await target.close!();
+            // A closed queue must leave the registry: replaying into it would
+            // fail every drain and count attempts against entries that a
+            // live queue elsewhere could have delivered.
+            outbox.forget(target.name, proxy);
+          };
+        }
+
         // `target` as the receiver, not the proxy: a prototype getter reading
         // a #private field would throw if `this` were the proxy.
         const value = Reflect.get(target, property, target);
@@ -249,6 +259,17 @@ export class Outbox {
           throw error;
         }
       }
+
+      /**
+       * Closing leaves the registry. Without this, a process that builds
+       * short-lived queues by name (per tenant, per test) accumulates dead
+       * entries, and a drain would replay into a closed connection — failing
+       * every cycle and burning attempts on entries another process owns.
+       */
+      override async close(): Promise<void> {
+        await super.close?.();
+        outbox.forget(this.name, this);
+      }
     } as unknown as QueueConstructor<Q>;
   }
 
@@ -260,6 +281,29 @@ export class Outbox {
    */
   registerQueue(queue: MinimalQueue): void {
     this.queues.set(queue.name, { instrumented: queue, raw: queue });
+  }
+
+  /**
+   * Stop draining into a queue. Entries for it go back to being reported as
+   * `skipped` — left pending for whichever process owns the queue.
+   *
+   * Queues created through `wrapQueue` or `queueClass` do this on `close()`;
+   * this is for queues you registered by hand, or for tests.
+   */
+  unregisterQueue(name: string): void {
+    this.queues.delete(name);
+  }
+
+  /**
+   * Remove a registration only if it still points at `instance`. A queue
+   * re-created under the same name replaced the entry; closing the old one
+   * must not evict the new one.
+   */
+  private forget(name: string, instance: MinimalQueue): void {
+    const registered = this.queues.get(name);
+    if (registered && registered.instrumented === instance) {
+      this.queues.delete(name);
+    }
   }
 
   /** Persist a failed enqueue by hand. `wrapQueue` calls this for you. */
